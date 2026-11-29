@@ -1,0 +1,47 @@
+# Changelog — Firebase Migration, Speed Optimization & Persistent Login
+
+## Added Files
+- `habitsheet/firestore.rules` — Owner-only Firestore security rules (`users/{uid}/**`).
+- `habitsheet/SETUP.md` — Step-by-step Windows PowerShell setup, rules deployment, Vercel, and migration guide.
+- `habitsheet/CHANGELOG.md` — Summary of all changes and bundle-splitting architecture.
+- `habitsheet/scripts/migrate-from-mongo.js` & `habitsheet/scripts/package.json` — One-time MongoDB-to-Firestore data migration script.
+- `habitsheet/frontend/vercel.json` — SPA rewrite rule so `/login` and routes do not 404 on refresh.
+- `habitsheet/frontend/.env.example` — `VITE_FIREBASE_*` environment variable template.
+- `habitsheet/frontend/src/lib/firebase.ts` — Modular Firebase SDK initialization with `browserLocalPersistence` and IndexedDB `persistentLocalCache`.
+- `habitsheet/frontend/src/services/timezone.ts` — TypeScript port of `app/core/timezone.py` (`Asia/Kolkata` default).
+- `habitsheet/frontend/src/services/streakService.ts` — TypeScript port of `app/services/streak_service.py`.
+- `habitsheet/frontend/src/services/todayRule.ts` — Target-date defaulting and today-only predicate helpers.
+- `habitsheet/frontend/src/api/auth.ts` — Firebase Email/Password sign in, sign up, password reset, sign out, profile sync, and error mapping.
+- `habitsheet/frontend/src/api/habits.ts` — Firestore habits CRUD, soft/hard delete with batch log cleanup, and reorder.
+- `habitsheet/frontend/src/api/logs.ts` — Single-query month logs (`where('month', '==', month)`), deterministic `${habitId}_${date}` log doc IDs, and pure `computeMonthView`.
+- `habitsheet/frontend/src/api/analytics.ts` — Pure client-side analytics computed from already-fetched month data.
+- `habitsheet/frontend/src/components/TopVelocityChart.tsx` — Extracted Recharts area curve component for lazy loading.
+- `habitsheet/frontend/src/__tests__/streakService.test.ts` & `todayRule.test.ts` — Vitest unit tests matching original Python behavior.
+
+## Modified Files
+- `habitsheet/README.md` — Removed Google OAuth, Demo login, FastAPI, and MongoDB sections; documented Firebase + Vercel stack.
+- `habitsheet/frontend/package.json` — Removed `axios`; added `firebase` and `vitest`.
+- `habitsheet/frontend/vite.config.ts` — Added `manualChunks` (`react-vendor`, `recharts-vendor`, `firebase-vendor`, `query-vendor`).
+- `habitsheet/frontend/index.html` — Added Firebase `preconnect` links and Google Fonts `preload`.
+- `habitsheet/frontend/src/store/authStore.ts` — Switched from JWT/`localStorage` polling to Firebase `onAuthStateChanged`.
+- `habitsheet/frontend/src/hooks/useToday.ts` — Uses user timezone via `getUserTodayStr`.
+- `habitsheet/frontend/src/App.tsx` — Added route-level `React.lazy` + `Suspense`, plum/blush `PlannerSkeleton` (prevents login flash), `PublicOnlyRoute`, and post-auth current-month prefetch.
+- `habitsheet/frontend/src/pages/LoginPage.tsx` — Removed Google Sign-In button, Google GSI script, and 1-Click Demo button; wired Email/Password Sign In, Sign Up, and Forgot Password to Firebase Auth while preserving exact card/tab/form styling.
+- `habitsheet/frontend/src/pages/TrackerPage.tsx` — Migrated to Firestore API layer, idle prefetch of previous/next months, and synchronous optimistic summary updates without redundant refetches.
+- `habitsheet/frontend/src/pages/AnalyticsPage.tsx` & `HabitsManagePage.tsx` — Replaced `apiClient` with client-side analytics and Firestore habits API.
+- `habitsheet/frontend/src/components/TopAnalyticsCard.tsx` — Lazy-loaded `TopVelocityChart` inside `Suspense`; memoized chart/overall calculations.
+- `habitsheet/frontend/src/components/DailyHabitsTable.tsx`, `WeeklyMonthlyTables.tsx`, `DayCell.tsx` — Wrapped rows and day cells in `React.memo` to avoid full-grid re-renders on single checkbox toggles.
+
+## Removed Files (Compared to Original Repo)
+- `habitsheet/backend/` (FastAPI app, MongoDB driver, JWT/Google/Demo endpoints, `scripts/seed.py`, pytest files)
+- `habitsheet/docker-compose.yml`, `habitsheet/backend/Dockerfile`, `habitsheet/frontend/Dockerfile`, `habitsheet/frontend/nginx.conf`
+- `habitsheet/frontend/src/api/client.ts`
+- `habitsheet/frontend/src/pages/RegisterPage.tsx`
+
+## Bundle-Size Summary (Before vs. After Architecture)
+- **Before:** Single Vite entry chunk bundling `react`, `react-dom`, `react-router-dom`, `@tanstack/react-query`, `axios`, and the full `recharts` + `d3-*` dependency tree on initial page load (including `/login`), plus a 30–60s backend cold-start wait.
+- **After:**
+  - `axios` removed entirely.
+  - `react-vendor`, `firebase-vendor`, `query-vendor`, and `recharts-vendor` split into cacheable vendor chunks via Vite `manualChunks`.
+  - `LoginPage`, `TrackerPage`, `AnalyticsPage`, `HabitsManagePage`, and `TopVelocityChart` (Recharts) are code-split with `React.lazy`, so `/login` does not download Recharts or the tracker grid, and the tracker shell renders before Recharts finishes streaming.
+  - Note: Run `npm run build` inside `habitsheet/frontend` to inspect exact built/gzipped KB sizes reported by Vite for your machine.

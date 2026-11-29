@@ -1,0 +1,58 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // User profile document: users/{uid}
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasAll(['name', 'timezone', 'theme'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.timezone is string
+        && request.resource.data.theme is string;
+      allow delete: if isOwner(uid);
+
+      // User habits subcollection: users/{uid}/habits/{habitId}
+      match /habits/{habitId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.user_id == uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 100
+          && request.resource.data.monthly_goal is int
+          && request.resource.data.monthly_goal >= 0
+          && request.resource.data.monthly_goal <= 31;
+        allow delete: if isOwner(uid);
+      }
+
+      // User logs subcollection: users/{uid}/logs/{habitId_YYYY-MM-DD}
+      match /logs/{logId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.user_id == uid
+          && request.resource.data.habit_id is string
+          && request.resource.data.date is string
+          && request.resource.data.month is string
+          && request.resource.data.month.matches('^\\d{4}-\\d{2}$')
+          && request.resource.data.completed is bool;
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
