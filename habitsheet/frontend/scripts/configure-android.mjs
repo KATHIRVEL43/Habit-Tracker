@@ -30,17 +30,8 @@ let gradle = fs.readFileSync(buildGradlePath, 'utf8');
 gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
 gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
 
-// Inject signingConfig inside buildTypes -> release BEFORE adding signingConfigs block
-if (!gradle.includes('signingConfig signingConfigs.release')) {
-  gradle = gradle.replace(
-    /(buildTypes\s*\{\s*release\s*\{)/,
-    `$1\n            signingConfig signingConfigs.release`
-  );
-}
-
-if (!gradle.includes('signingConfigs')) {
-  const signingBlock = `
-    signingConfigs {
+if (!/signingConfigs\s*\{/.test(gradle)) {
+  const signingBlock = `    signingConfigs {
         release {
             def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
             if (ksPath != null && !ksPath.isEmpty()) {
@@ -51,8 +42,16 @@ if (!gradle.includes('signingConfigs')) {
             }
         }
     }
-`;
-  gradle = gradle.replace('buildTypes {', `${signingBlock}\n    buildTypes {`);
+
+    buildTypes {`;
+  gradle = gradle.replace(/buildTypes\s*\{/, signingBlock);
+}
+
+if (!gradle.includes('signingConfig signingConfigs.release')) {
+  gradle = gradle.replace(
+    /(buildTypes\s*\{\s*release\s*\{)/,
+    `$1\n            signingConfig signingConfigs.release`
+  );
 }
 
 fs.writeFileSync(buildGradlePath, gradle, 'utf8');
