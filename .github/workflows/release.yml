@@ -4,9 +4,18 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
 
 permissions:
   contents: write
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build-windows:
@@ -32,16 +41,15 @@ jobs:
           workspaces: habitsheet/frontend/src-tauri
 
       - name: Write .env from GitHub Secrets
-        shell: pwsh
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
         run: |
-          @"
-          VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
-          "@ | Out-File -FilePath .env -Encoding utf8
+          node -e "const fs=require('fs');const keys=['VITE_FIREBASE_API_KEY','VITE_FIREBASE_AUTH_DOMAIN','VITE_FIREBASE_PROJECT_ID','VITE_FIREBASE_STORAGE_BUCKET','VITE_FIREBASE_MESSAGING_SENDER_ID','VITE_FIREBASE_APP_ID'];fs.writeFileSync('.env', keys.map(k=>k+'='+(process.env[k]||'')).join('\n')+'\n');"
 
       - name: Install dependencies and generate icons
         run: |
@@ -57,8 +65,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: habitsheet/frontend
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Habit Tracker ${{ github.ref_name }}'
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: 'Habit Tracker ${{ env.RELEASE_TAG }}'
           releaseBody: 'Windows (.exe) and Android (.apk) release for Habit Tracker.'
           releaseDraft: false
           prerelease: false
@@ -86,15 +94,15 @@ jobs:
           java-version: 17
 
       - name: Write .env from GitHub Secrets
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
         run: |
-          cat << 'EOF' > .env
-          VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
-          EOF
+          node -e "const fs=require('fs');const keys=['VITE_FIREBASE_API_KEY','VITE_FIREBASE_AUTH_DOMAIN','VITE_FIREBASE_PROJECT_ID','VITE_FIREBASE_STORAGE_BUCKET','VITE_FIREBASE_MESSAGING_SENDER_ID','VITE_FIREBASE_APP_ID'];fs.writeFileSync('.env', keys.map(k=>k+'='+(process.env[k]||'')).join('\n')+'\n');"
 
       - name: Install dependencies, build web bundle, and generate Android project
         run: |
@@ -104,7 +112,7 @@ jobs:
           if [ ! -d "android" ]; then npx cap add android; fi
           npx @capacitor/assets generate --android
           npx cap sync android
-          APP_VERSION="${GITHUB_REF_NAME#v}" node scripts/configure-android.mjs
+          APP_VERSION="${RELEASE_TAG#v}" node scripts/configure-android.mjs
 
       - name: Decode Android signing keystore
         run: |
@@ -123,12 +131,12 @@ jobs:
 
       - name: Copy & rename APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk "Habit-Tracker-${{ github.ref_name }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "Habit-Tracker-${{ env.RELEASE_TAG }}.apk"
 
       - name: Upload APK to GitHub Release
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{ github.ref_name }}
-          files: habitsheet/frontend/Habit-Tracker-${{ github.ref_name }}.apk
+          tag_name: ${{ env.RELEASE_TAG }}
+          files: habitsheet/frontend/Habit-Tracker-${{ env.RELEASE_TAG }}.apk
