@@ -30,6 +30,14 @@ let gradle = fs.readFileSync(buildGradlePath, 'utf8');
 gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
 gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
 
+// Inject signingConfig inside buildTypes -> release BEFORE adding signingConfigs block
+if (!gradle.includes('signingConfig signingConfigs.release')) {
+  gradle = gradle.replace(
+    /(buildTypes\s*\{\s*release\s*\{)/,
+    `$1\n            signingConfig signingConfigs.release`
+  );
+}
+
 if (!gradle.includes('signingConfigs')) {
   const signingBlock = `
     signingConfigs {
@@ -45,13 +53,6 @@ if (!gradle.includes('signingConfigs')) {
     }
 `;
   gradle = gradle.replace('buildTypes {', `${signingBlock}\n    buildTypes {`);
-}
-
-if (!gradle.includes('signingConfig signingConfigs.release')) {
-  gradle = gradle.replace(
-    /release\s*\{/,
-    `release {\n            signingConfig signingConfigs.release`
-  );
 }
 
 fs.writeFileSync(buildGradlePath, gradle, 'utf8');

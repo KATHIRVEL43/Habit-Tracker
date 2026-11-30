@@ -116,7 +116,7 @@ jobs:
 
       - name: Decode Android signing keystore
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > /tmp/habitsheet-release.keystore
+          printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > /tmp/habitsheet-release.keystore
 
       - name: Build signed Release APK
         working-directory: habitsheet/frontend/android
