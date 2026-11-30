@@ -2,9 +2,11 @@ import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
+import { Capacitor } from '@capacitor/core';
 import { useAuthStore } from './store/authStore';
 import { getMonthLogs } from './api/logs';
 import { getUserTodayStr } from './services/timezone';
+import { UpdateBanner } from './components/UpdateBanner';
 
 const LoginPage = lazy(() =>
   import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
@@ -104,6 +106,44 @@ export default function App() {
     return () => unsubscribe();
   }, [initializeAuth]);
 
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let removeBackListener: (() => void) | undefined;
+
+    (async () => {
+      try {
+        const { StatusBar, Style } = await import('@capacitor/status-bar');
+        await StatusBar.setBackgroundColor({ color: '#FAF4F7' });
+        await StatusBar.setStyle({ style: Style.Light });
+      } catch {
+        // ignore on unsupported environments
+      }
+
+      try {
+        const { App: CapacitorApp } = await import('@capacitor/app');
+        const handle = await CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+          // Allow open modals to handle Escape before navigating
+          const escEvent = new KeyboardEvent('keydown', { key: 'Escape' });
+          window.dispatchEvent(escEvent);
+
+          if (canGoBack && window.location.pathname !== '/') {
+            window.history.back();
+          } else if (!canGoBack || window.location.pathname === '/') {
+            CapacitorApp.minimizeApp();
+          }
+        });
+        removeBackListener = () => handle.remove();
+      } catch {
+        // ignore
+      }
+    })();
+
+    return () => {
+      removeBackListener?.();
+    };
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
@@ -171,6 +211,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        <UpdateBanner />
       </BrowserRouter>
     </QueryClientProvider>
   );

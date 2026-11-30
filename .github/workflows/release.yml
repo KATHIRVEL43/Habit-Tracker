@@ -1,0 +1,134 @@
+name: Release Windows EXE & Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: habitsheet/frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: habitsheet/frontend/src-tauri
+
+      - name: Write .env from GitHub Secrets
+        shell: pwsh
+        run: |
+          @"
+          VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
+          "@ | Out-File -FilePath .env -Encoding utf8
+
+      - name: Install dependencies and generate icons
+        run: |
+          npm install
+          npm run icons:generate
+          npx tauri icon resources/icon.png
+
+      - name: Build Tauri Windows Installer & Updater Artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: habitsheet/frontend
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Habit Tracker ${{ github.ref_name }}'
+          releaseBody: 'Windows (.exe) and Android (.apk) release for Habit Tracker.'
+          releaseDraft: false
+          prerelease: false
+          args: --bundles nsis
+
+  build-android:
+    needs: build-windows
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: habitsheet/frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Write .env from GitHub Secrets
+        run: |
+          cat << 'EOF' > .env
+          VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
+          EOF
+
+      - name: Install dependencies, build web bundle, and generate Android project
+        run: |
+          npm install
+          npm run icons:generate
+          npm run build
+          if [ ! -d "android" ]; then npx cap add android; fi
+          npx @capacitor/assets generate --android
+          npx cap sync android
+          APP_VERSION="${GITHUB_REF_NAME#v}" node scripts/configure-android.mjs
+
+      - name: Decode Android signing keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > /tmp/habitsheet-release.keystore
+
+      - name: Build signed Release APK
+        working-directory: habitsheet/frontend/android
+        env:
+          ANDROID_KEYSTORE_PATH: /tmp/habitsheet-release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Copy & rename APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "Habit-Tracker-${{ github.ref_name }}.apk"
+
+      - name: Upload APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: habitsheet/frontend/Habit-Tracker-${{ github.ref_name }}.apk

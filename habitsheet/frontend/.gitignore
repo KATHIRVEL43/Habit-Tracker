@@ -25,3 +25,17 @@ yarn-error.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# ==========================================
+# Native Desktop & Mobile Build Outputs
+# ==========================================
+android/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+resources/*.png
+public/icon-*.png
+*.keystore
+*.jks
+*.apk
+*.exe

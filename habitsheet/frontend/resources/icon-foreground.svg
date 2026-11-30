@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="plumGradFg" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#9D3364" />
+      <stop offset="55%" stop-color="#8D2D5B" />
+      <stop offset="100%" stop-color="#62203F" />
+    </linearGradient>
+  </defs>
+
+  <!-- Centered inside Android adaptive icon 66% safe zone -->
+  <g transform="translate(512 512) scale(0.76) translate(-512 -512)">
+    <g fill="none" stroke="url(#plumGradFg)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M512 422 C454 316, 336 254, 242 290 C228 386, 326 488, 512 422 Z" stroke-width="40" />
+      <path d="M490 412 C424 374, 366 346, 314 334" stroke-width="28" />
+      <path d="M512 422 C572 296, 704 230, 804 268 C816 376, 706 492, 512 422 Z" stroke-width="40" />
+      <path d="M534 412 C606 368, 672 336, 732 320" stroke-width="28" />
+      <path d="M512 422 C522 522, 514 612, 468 690" stroke-width="40" />
+    </g>
+    <circle cx="512" cy="804" r="32" fill="#F3A8C7" stroke="#DFC8D4" stroke-width="4" />
+  </g>
+</svg>

@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   orderBy,
   query,
   updateDoc,
@@ -16,7 +17,7 @@ import { db } from '../lib/firebase';
 import { getHabitFrequency, sortHabitsByOrder } from '../services/habitOrder';
 import { Habit } from '../types';
 
-function mapHabitDoc(id: string, uid: string, data: DocumentData): Habit {
+export function mapHabitDoc(id: string, uid: string, data: DocumentData): Habit {
   const nowIso = new Date().toISOString();
   return {
     id,
@@ -221,4 +222,25 @@ export async function reorderHabits(
 ): Promise<Habit[]> {
   await persistHabitOrder(uid, items);
   return listHabits(uid, false);
+}
+
+/**
+ * Real-time subscription for active habits (syncs offline cache + cloud changes across devices).
+ */
+export function subscribeToHabits(
+  uid: string,
+  onUpdate: (habits: Habit[]) => void,
+  includeArchived: boolean = false
+): () => void {
+  const q = query(collection(db, 'users', uid, 'habits'), orderBy('order', 'asc'));
+  return onSnapshot(q, (snap) => {
+    const habits: Habit[] = [];
+    snap.forEach((docSnap) => {
+      const habit = mapHabitDoc(docSnap.id, uid, docSnap.data());
+      if (includeArchived || !habit.archived) {
+        habits.push(habit);
+      }
+    });
+    onUpdate(sortHabitsByOrder(habits));
+  });
 }

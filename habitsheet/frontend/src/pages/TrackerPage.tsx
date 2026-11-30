@@ -4,7 +4,7 @@ import { addMonths, format, parse, subMonths } from 'date-fns';
 import toast from 'react-hot-toast';
 import { MonthViewData, Habit } from '../types';
 import { useAuthStore } from '../store/authStore';
-import { computeMonthView, getMonthLogs, toggleLog } from '../api/logs';
+import { computeMonthView, getMonthLogs, subscribeToMonthLogs, toggleLog } from '../api/logs';
 import { createHabit, deleteHabit, persistHabitOrder, updateHabit } from '../api/habits';
 import { DEFAULT_TIMEZONE, getUserTodayStr } from '../services/timezone';
 import {
@@ -37,6 +37,18 @@ export const TrackerPage: React.FC = () => {
     queryFn: () => getMonthLogs(uid, currentMonth, timezone),
     enabled: Boolean(uid),
   });
+
+  // Real-time Firestore subscription so mobile <-> laptop changes sync live when online
+  useEffect(() => {
+    if (!uid) return;
+    const unsubscribe = subscribeToMonthLogs(uid, currentMonth, timezone, (freshData) => {
+      queryClient.setQueryData<MonthViewData>(
+        ['month-logs', uid, currentMonth],
+        freshData
+      );
+    });
+    return () => unsubscribe();
+  }, [uid, currentMonth, timezone, queryClient]);
 
   // Prefetch previous & next months on idle for instant month switching
   useEffect(() => {

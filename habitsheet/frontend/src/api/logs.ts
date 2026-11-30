@@ -2,16 +2,19 @@ import {
   collection,
   doc,
   getDocs,
+  onSnapshot,
+  orderBy,
   query,
   setDoc,
   where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { sortHabitsByOrder } from '../services/habitOrder';
 import { calculateHabitStreaks } from '../services/streakService';
 import { DEFAULT_TIMEZONE, getDaysInMonth, getUserTodayStr } from '../services/timezone';
 import { resolveTargetLogDate } from '../services/todayRule';
 import { Habit, HabitMonthSummary, MonthViewData } from '../types';
-import { listHabits } from './habits';
+import { listHabits, mapHabitDoc } from './habits';
 
 export interface LogToggleResult {
   id: string;
@@ -121,6 +124,96 @@ export async function getMonthLogs(
   });
 
   return computeMonthView(month, serverToday, habits, logsMap);
+}
+
+/**
+ * Real-time listener for habits + a month's logs.
+ * Fires immediately from IndexedDB cache when offline, and syncs live across devices when online.
+ */
+export function subscribeToMonthLogs(
+  uid: string,
+  month: string,
+  timezone: string = DEFAULT_TIMEZONE,
+  onUpdate: (data: MonthViewData) => void
+): () => void {
+  let habitsReady = false;
+  let logsReady = false;
+  let latestHabits: Habit[] = [];
+  let rawLogs: Array<{ habitId: string; date: string; completed: boolean }> = [];
+
+  const emitIfReady = () => {
+    if (!habitsReady || !logsReady) return;
+    const logsMap: Record<string, Record<string, boolean>> = {};
+    for (const h of latestHabits) {
+      logsMap[h.id] = {};
+    }
+    for (const entry of rawLogs) {
+      if (entry.habitId in logsMap) {
+        logsMap[entry.habitId][entry.date] = entry.completed;
+      }
+    }
+    onUpdate(
+      computeMonthView(month, getUserTodayStr(timezone), latestHabits, logsMap)
+    );
+  };
+
+  const habitsQuery = query(
+    collection(db, 'users', uid, 'habits'),
+    orderBy('order', 'asc')
+  );
+  const logsQuery = query(
+    collection(db, 'users', uid, 'logs'),
+    where('month', '==', month)
+  );
+
+  const unsubHabits = onSnapshot(
+    habitsQuery,
+    (snap) => {
+      const next: Habit[] = [];
+      snap.forEach((docSnap) => {
+        const habit = mapHabitDoc(docSnap.id, uid, docSnap.data());
+        if (!habit.archived) {
+          next.push(habit);
+        }
+      });
+      latestHabits = sortHabitsByOrder(next);
+      habitsReady = true;
+      emitIfReady();
+    },
+    () => {
+      // Ignore transient listener errors while offline; cached queries still work
+    }
+  );
+
+  const unsubLogs = onSnapshot(
+    logsQuery,
+    (snap) => {
+      const entries: Array<{ habitId: string; date: string; completed: boolean }> = [];
+      snap.forEach((docSnap) => {
+        const data = docSnap.data();
+        const hid = data.habit_id as string;
+        const dStr = data.date as string;
+        if (hid && dStr) {
+          entries.push({
+            habitId: hid,
+            date: dStr,
+            completed: Boolean(data.completed),
+          });
+        }
+      });
+      rawLogs = entries;
+      logsReady = true;
+      emitIfReady();
+    },
+    () => {
+      // Ignore transient listener errors while offline
+    }
+  );
+
+  return () => {
+    unsubHabits();
+    unsubLogs();
+  };
 }
 
 /**

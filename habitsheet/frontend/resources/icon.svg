@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FCF7FA" />
+      <stop offset="55%" stop-color="#FAF0F4" />
+      <stop offset="100%" stop-color="#F2E2EA" />
+    </linearGradient>
+    <linearGradient id="plumGrad" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#9D3364" />
+      <stop offset="55%" stop-color="#8D2D5B" />
+      <stop offset="100%" stop-color="#62203F" />
+    </linearGradient>
+    <filter id="innerShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#4A1630" flood-opacity="0.16" />
+    </filter>
+  </defs>
+
+  <!-- Full-bleed warm blush-cream surface (auto-masked by Windows & Android adaptive icons) -->
+  <rect width="1024" height="1024" fill="url(#bgGrad)" />
+
+  <!-- Subtle inner highlight ring -->
+  <rect x="24" y="24" width="976" height="976" rx="220" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="6" />
+
+  <!-- Centered Twin-Leaf Sprout in Deep Plum -->
+  <g fill="none" stroke="url(#plumGrad)" stroke-linecap="round" stroke-linejoin="round" filter="url(#innerShadow)">
+    <!-- Left leaf outline -->
+    <path d="M512 422 C454 316, 336 254, 242 290 C228 386, 326 488, 512 422 Z" stroke-width="36" />
+    <!-- Left leaf midrib vein -->
+    <path d="M490 412 C424 374, 366 346, 314 334" stroke-width="26" />
+
+    <!-- Right leaf outline -->
+    <path d="M512 422 C572 296, 704 230, 804 268 C816 376, 706 492, 512 422 Z" stroke-width="36" />
+    <!-- Right leaf midrib vein -->
+    <path d="M534 412 C606 368, 672 336, 732 320" stroke-width="26" />
+
+    <!-- Gentle curved stem -->
+    <path d="M512 422 C522 522, 514 612, 468 690" stroke-width="36" />
+  </g>
+
+  <!-- Signature Blush-Pink Seed Dot -->
+  <circle cx="512" cy="804" r="30" fill="#F3A8C7" stroke="#DFC8D4" stroke-width="4" />
+</svg>

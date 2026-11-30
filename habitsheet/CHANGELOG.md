@@ -69,3 +69,24 @@
 - `habitsheet/frontend/src/pages/HabitsManagePage.tsx` — Category-guarded drag reordering synced across Manage and Month caches.
 - `habitsheet/frontend/src/components/MobileTodayView.tsx` — Sorted by `order` with long-press vertical drag reordering.
 - `habitsheet/frontend/src/components/SheetGrid.tsx` — Sorts rendered habits via `sortHabitsByOrder`.
+
+---
+
+# Native Windows (.exe) & Android (.apk) Release Setup
+
+## Added Files
+- `.github/workflows/release.yml` — Automated GitHub Actions release pipeline building signed Windows NSIS `.exe` + `latest.json` and signed Android `.apk` on `v*` tags.
+- `habitsheet/MOBILE_DESKTOP_SETUP.md` — Step-by-step signing key, GitHub Secrets, Firebase Authorized Domains, and release instructions.
+- `habitsheet/frontend/capacitor.config.ts` — Capacitor Android config (`com.kathirvel.habitsheet`, `https://localhost`, `#FAF4F7` status bar).
+- `habitsheet/frontend/src-tauri/` — Tauri v2 configuration (`tauri.conf.json`, `Cargo.toml`, `build.rs`, `src/main.rs`, `src/lib.rs`, `capabilities/default.json`) with `tauri-plugin-updater` and `tauri-plugin-process`.
+- `habitsheet/frontend/resources/icon.svg` & `icon-foreground.svg` — Improved vector twin-leaf sprout icon in deep plum (`#8D2D5B`) + blush-cream (`#FAF0F4`) + blush-pink seed dot (`#F3A8C7`).
+- `habitsheet/frontend/scripts/generate-icons.mjs`, `configure-android.mjs`, `sync-version.mjs` — Icon rasterizer, Android Gradle release/signing helper, and version sync utility.
+- `habitsheet/frontend/src/services/appUpdater.ts` & `src/components/UpdateBanner.tsx` — Native update prompt for Windows (Tauri auto-update) and Android (GitHub Releases APK download).
+- `habitsheet/frontend/src/__tests__/appUpdater.test.ts` — Semver comparison tests.
+
+## Modified Files
+- `habitsheet/frontend/package.json` — Added `@fontsource/*`, `@tauri-apps/*`, `@capacitor/*`, and `sharp` + icon/version scripts.
+- `habitsheet/frontend/vite.config.ts` & `src/vite-env.d.ts` — Injected `__APP_VERSION__` from `package.json`.
+- `habitsheet/frontend/src/main.tsx`, `index.html`, `src/styles/index.css` — Bundled fonts locally for offline startup, updated sprout favicon, and added mobile `viewport-fit=cover` + safe-area inset padding.
+- `habitsheet/frontend/src/api/logs.ts`, `src/api/habits.ts`, `src/pages/TrackerPage.tsx`, `src/pages/HabitsManagePage.tsx` — Added real-time `onSnapshot` sync (`subscribeToMonthLogs`, `subscribeToHabits`) for live laptop ↔ phone updates.
+- `habitsheet/frontend/src/App.tsx` & `src/components/HabitModal.tsx` — Added native Android `StatusBar` styling, hardware Back / `Escape` modal handling, and `<UpdateBanner />`.

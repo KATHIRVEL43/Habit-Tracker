@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DndContext, DragEndEvent, closestCenter } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -11,6 +11,7 @@ import {
   deleteHabit,
   listHabits,
   persistHabitOrder,
+  subscribeToHabits,
   updateHabit,
 } from '../api/habits';
 import { useAuthStore } from '../store/authStore';
@@ -140,6 +141,14 @@ export const HabitsManagePage: React.FC = () => {
     queryFn: () => listHabits(uid, false),
     enabled: Boolean(uid),
   });
+
+  useEffect(() => {
+    if (!uid) return;
+    const unsubscribe = subscribeToHabits(uid, (freshHabits) => {
+      queryClient.setQueryData<Habit[]>(['habits-manage', uid], freshHabits);
+    });
+    return () => unsubscribe();
+  }, [uid, queryClient]);
 
   const habits = useMemo(
     () => sortHabitsByCategoryAndOrder(rawHabits),
