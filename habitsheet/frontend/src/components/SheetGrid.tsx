@@ -3,6 +3,7 @@ import { Habit, MonthViewData } from '../types';
 import { DayCell } from './DayCell';
 import { getDay } from 'date-fns';
 import { Flame, Award, Edit2, Trash2 } from 'lucide-react';
+import { sortHabitsByOrder } from '../services/habitOrder';
 
 interface SheetGridProps {
   data: MonthViewData;
@@ -22,7 +23,8 @@ export const SheetGrid: React.FC<SheetGridProps> = ({
   onEditHabit,
   onDeleteHabit,
 }) => {
-  const { month, server_today, days_in_month, habits, logs, summaries } = data;
+  const { month, server_today, days_in_month, habits: rawHabits, logs, summaries } = data;
+  const habits = sortHabitsByOrder(rawHabits);
   const days = Array.from({ length: days_in_month }, (_, i) => i + 1);
 
   const dailyCounts: Record<number, number> = {};

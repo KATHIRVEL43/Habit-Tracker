@@ -1,12 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { addMonths, format, parse, subMonths } from 'date-fns';
 import toast from 'react-hot-toast';
 import { MonthViewData, Habit } from '../types';
 import { useAuthStore } from '../store/authStore';
 import { computeMonthView, getMonthLogs, toggleLog } from '../api/logs';
-import { createHabit, deleteHabit, updateHabit } from '../api/habits';
+import { createHabit, deleteHabit, persistHabitOrder, updateHabit } from '../api/habits';
 import { DEFAULT_TIMEZONE, getUserTodayStr } from '../services/timezone';
+import {
+  buildReorderBatchItems,
+  getHabitFrequency,
+  mergeReorderedCategory,
+  sortHabitsByOrder,
+} from '../services/habitOrder';
 import { AestheticHeader } from '../components/AestheticHeader';
 import { TopAnalyticsCard } from '../components/TopAnalyticsCard';
 import { DailyHabitsTable } from '../components/DailyHabitsTable';
@@ -103,6 +109,44 @@ export const TrackerPage: React.FC = () => {
     },
   });
 
+  // Reorder habits mutation (single writeBatch for affected category, zero month refetch)
+  const reorderMutation = useMutation({
+    mutationFn: async (reorderedCategory: Habit[]) => {
+      await persistHabitOrder(uid, buildReorderBatchItems(reorderedCategory));
+    },
+    onMutate: async (reorderedCategory) => {
+      const queryKey = ['month-logs', uid, currentMonth];
+      await queryClient.cancelQueries({ queryKey });
+      const previousData = queryClient.getQueryData<MonthViewData>(queryKey);
+      const previousManage = queryClient.getQueryData<Habit[]>(['habits-manage', uid]);
+
+      if (previousData) {
+        const nextHabits = mergeReorderedCategory(previousData.habits, reorderedCategory);
+        queryClient.setQueriesData<MonthViewData>(
+          { queryKey: ['month-logs', uid] },
+          (old) => (old ? { ...old, habits: mergeReorderedCategory(old.habits, reorderedCategory) } : old)
+        );
+        if (previousManage) {
+          queryClient.setQueryData<Habit[]>(
+            ['habits-manage', uid],
+            mergeReorderedCategory(previousManage, reorderedCategory)
+          );
+        }
+        return { previousData, previousManage, nextHabits };
+      }
+      return { previousData, previousManage };
+    },
+    onError: (_, __, context) => {
+      if (context?.previousData) {
+        queryClient.setQueryData(['month-logs', uid, currentMonth], context.previousData);
+      }
+      if (context?.previousManage) {
+        queryClient.setQueryData(['habits-manage', uid], context.previousManage);
+      }
+      toast.error('Failed to save habit order.');
+    },
+  });
+
   // Save habit mutation (Create or Update)
   const saveHabitMutation = useMutation({
     mutationFn: async (payload: Partial<Habit>) => {
@@ -146,6 +190,13 @@ export const TrackerPage: React.FC = () => {
     [toggleMutation]
   );
 
+  const handleReorderCategory = useCallback(
+    (reorderedCategory: Habit[]) => {
+      reorderMutation.mutate(reorderedCategory);
+    },
+    [reorderMutation]
+  );
+
   const handleEditHabit = useCallback((habit: Habit) => {
     setEditingHabit(habit);
     setIsModalOpen(true);
@@ -165,11 +216,15 @@ export const TrackerPage: React.FC = () => {
     setIsModalOpen(true);
   }, []);
 
-  // Group habits by frequency category
-  const allHabits = data?.habits || [];
-  const dailyHabits = allHabits.filter((h) => !h.frequency || h.frequency === 'daily');
-  const weeklyHabits = allHabits.filter((h) => h.frequency === 'weekly');
-  const monthlyHabits = allHabits.filter((h) => h.frequency === 'monthly');
+  // Group habits by frequency category, sorted by `order`
+  const { dailyHabits, weeklyHabits, monthlyHabits } = useMemo(() => {
+    const all = data?.habits || [];
+    return {
+      dailyHabits: sortHabitsByOrder(all.filter((h) => getHabitFrequency(h) === 'daily')),
+      weeklyHabits: sortHabitsByOrder(all.filter((h) => getHabitFrequency(h) === 'weekly')),
+      monthlyHabits: sortHabitsByOrder(all.filter((h) => getHabitFrequency(h) === 'monthly')),
+    };
+  }, [data?.habits]);
 
   return (
     <div className="min-h-screen bg-[#FAF4F7] flex flex-col select-none text-[#4A3540]">
@@ -214,6 +269,7 @@ export const TrackerPage: React.FC = () => {
               onEditHabit={handleEditHabit}
               onDeleteHabit={handleDeleteHabit}
               onAddHabit={handleOpenNewHabit}
+              onReorderHabits={handleReorderCategory}
             />
 
             {/* Bottom Row: Weekly Habits (Week 1..5) & Monthly Habits (Done) side-by-side */}
@@ -225,6 +281,8 @@ export const TrackerPage: React.FC = () => {
               onToggleMonthDone={handleToggle}
               onEditHabit={handleEditHabit}
               onDeleteHabit={handleDeleteHabit}
+              onReorderWeekly={handleReorderCategory}
+              onReorderMonthly={handleReorderCategory}
             />
           </>
         )}

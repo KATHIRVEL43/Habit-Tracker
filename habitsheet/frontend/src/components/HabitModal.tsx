@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { Habit } from '../types';
+import { resolveEmojiInput } from '../services/emojiUtils';
 
 interface HabitModalProps {
   isOpen: boolean;
@@ -24,25 +25,57 @@ export const HabitModal: React.FC<HabitModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('🌸');
+  const [customEmojiInput, setCustomEmojiInput] = useState('🌸');
+  const [isCustomEmoji, setIsCustomEmoji] = useState(false);
   const [frequency, setFrequency] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [monthlyGoal, setMonthlyGoal] = useState(20);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (initialHabit) {
+      const currentEmoji = initialHabit.emoji || '🌸';
       setName(initialHabit.name);
-      setEmoji(initialHabit.emoji || '🌸');
+      setEmoji(currentEmoji);
+      setCustomEmojiInput(currentEmoji);
+      setIsCustomEmoji(!EMOJI_OPTIONS.includes(currentEmoji));
       setFrequency(initialHabit.frequency || 'daily');
       setMonthlyGoal(initialHabit.monthly_goal || 20);
     } else {
       setName('');
       setEmoji('🌸');
+      setCustomEmojiInput('🌸');
+      setIsCustomEmoji(false);
       setFrequency('daily');
       setMonthlyGoal(20);
     }
   }, [initialHabit, isOpen]);
 
   if (!isOpen) return null;
+
+  const handlePresetSelect = (preset: string) => {
+    setEmoji(preset);
+    setCustomEmojiInput(preset);
+    setIsCustomEmoji(false);
+  };
+
+  const handleCustomEmojiChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    if (raw === '') {
+      setCustomEmojiInput('');
+      setIsCustomEmoji(true);
+      return;
+    }
+
+    const nextEmoji = resolveEmojiInput(raw, customEmojiInput);
+    if (!nextEmoji) {
+      // Silently reject plain letters/numbers/non-emoji characters
+      return;
+    }
+
+    setEmoji(nextEmoji);
+    setCustomEmojiInput(nextEmoji);
+    setIsCustomEmoji(true);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,7 +85,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
     try {
       await onSave({
         name: name.trim(),
-        emoji,
+        emoji: emoji || '🌸',
         frequency,
         color: '#8D2D5B',
         monthly_goal: Number(monthlyGoal),
@@ -132,15 +165,29 @@ export const HabitModal: React.FC<HabitModalProps> = ({
                 <button
                   key={e}
                   type="button"
-                  onClick={() => setEmoji(e)}
+                  onClick={() => handlePresetSelect(e)}
                   className={`p-1 text-sm rounded border transition ${
-                    emoji === e ? 'bg-plum-100 border-plum-600' : 'hover:bg-plum-50 border-transparent'
+                    !isCustomEmoji && emoji === e
+                      ? 'bg-plum-100 border-plum-600'
+                      : 'hover:bg-plum-50 border-transparent'
                   }`}
                 >
                   {e}
                 </button>
               ))}
             </div>
+
+            {/* Any-emoji keyboard input */}
+            <input
+              type="text"
+              inputMode="text"
+              value={customEmojiInput}
+              onFocus={(e) => e.target.select()}
+              onChange={handleCustomEmojiChange}
+              placeholder="Or type any emoji"
+              aria-label="Or type any emoji"
+              className="mt-2 w-full px-3 py-1.5 border border-[#F1DEE7] rounded text-xs focus:outline-none focus:border-plum-600 focus:ring-1 focus:ring-plum-600"
+            />
           </div>
 
           {/* Monthly Target (For Daily Habits) */}

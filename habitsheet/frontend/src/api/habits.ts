@@ -13,6 +13,7 @@ import {
   DocumentData,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { getHabitFrequency, sortHabitsByOrder } from '../services/habitOrder';
 import { Habit } from '../types';
 
 function mapHabitDoc(id: string, uid: string, data: DocumentData): Habit {
@@ -50,7 +51,7 @@ export async function listHabits(
       habits.push(habit);
     }
   });
-  return habits;
+  return sortHabitsByOrder(habits);
 }
 
 export async function createHabit(
@@ -58,12 +59,16 @@ export async function createHabit(
   payload: Partial<Habit>
 ): Promise<Habit> {
   const existing = await listHabits(uid, false);
+  const frequency = payload.frequency || 'daily';
+  const categoryCount = existing.filter(
+    (h) => getHabitFrequency(h) === frequency
+  ).length;
   const nowIso = new Date().toISOString();
 
   const docData = {
     user_id: uid,
     name: (payload.name || '').trim(),
-    frequency: payload.frequency || 'daily',
+    frequency,
     monthly_goal:
       typeof payload.monthly_goal === 'number' ? payload.monthly_goal : 20,
     color: payload.color || '#8D2D5B',
@@ -72,7 +77,7 @@ export async function createHabit(
       payload.active_days && payload.active_days.length > 0
         ? payload.active_days
         : [0, 1, 2, 3, 4, 5, 6],
-    order: existing.length,
+    order: categoryCount,
     archived: false,
     created_at: nowIso,
     updated_at: nowIso,
@@ -115,18 +120,53 @@ export async function updateHabit(
   return mapHabitDoc(snap.id, uid, snap.data());
 }
 
+/**
+ * Re-indexes remaining active habits in `frequency` (0..n-1) when an item is archived/deleted.
+ */
+async function reindexCategoryAfterRemoval(
+  uid: string,
+  frequency: Habit['frequency']
+): Promise<void> {
+  const remaining = await listHabits(uid, false);
+  const targetFreq = frequency || 'daily';
+  const categoryHabits = remaining.filter(
+    (h) => getHabitFrequency(h) === targetFreq
+  );
+
+  const updates = categoryHabits
+    .map((h, idx) => ({ id: h.id, currentOrder: h.order, nextOrder: idx }))
+    .filter((item) => item.currentOrder !== item.nextOrder);
+
+  if (updates.length === 0) return;
+
+  const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  for (const item of updates) {
+    batch.update(doc(db, 'users', uid, 'habits', item.id), {
+      order: item.nextOrder,
+      updated_at: nowIso,
+    });
+  }
+  await batch.commit();
+}
+
 export async function deleteHabit(
   uid: string,
   habitId: string,
   hardDelete: boolean = false
 ): Promise<void> {
   const habitRef = doc(db, 'users', uid, 'habits', habitId);
+  const snap = await getDoc(habitRef);
+  const removedFrequency = snap.exists()
+    ? ((snap.data().frequency as Habit['frequency']) || 'daily')
+    : 'daily';
 
   if (!hardDelete) {
     await updateDoc(habitRef, {
       archived: true,
       updated_at: new Date().toISOString(),
     });
+    await reindexCategoryAfterRemoval(uid, removedFrequency);
     return;
   }
 
@@ -138,7 +178,6 @@ export async function deleteHabit(
     where('habit_id', '==', habitId)
   );
   const logsSnap = await getDocs(logsQuery);
-  if (logsSnap.empty) return;
 
   let batch = writeBatch(db);
   let opCount = 0;
@@ -154,20 +193,32 @@ export async function deleteHabit(
   if (opCount > 0) {
     await batch.commit();
   }
+
+  await reindexCategoryAfterRemoval(uid, removedFrequency);
+}
+
+/**
+ * Persists `order` (0..n-1) for habits in the affected list using a single Firestore writeBatch.
+ */
+export async function persistHabitOrder(
+  uid: string,
+  items: { id: string; order: number }[]
+): Promise<void> {
+  if (items.length === 0) return;
+
+  const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  for (const item of items) {
+    const ref = doc(db, 'users', uid, 'habits', item.id);
+    batch.update(ref, { order: item.order, updated_at: nowIso });
+  }
+  await batch.commit();
 }
 
 export async function reorderHabits(
   uid: string,
   items: { id: string; order: number }[]
 ): Promise<Habit[]> {
-  if (items.length > 0) {
-    const batch = writeBatch(db);
-    const nowIso = new Date().toISOString();
-    for (const item of items) {
-      const ref = doc(db, 'users', uid, 'habits', item.id);
-      batch.update(ref, { order: item.order, updated_at: nowIso });
-    }
-    await batch.commit();
-  }
+  await persistHabitOrder(uid, items);
   return listHabits(uid, false);
 }

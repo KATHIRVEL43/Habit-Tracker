@@ -1,6 +1,12 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { DndContext, DragEndEvent, closestCenter } from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
+import { CSS } from '@dnd-kit/utilities';
 import { Habit, MonthViewData } from '../types';
 import { Check, Edit2, Trash2, Calendar } from 'lucide-react';
+import { triggerDragHaptic, useHabitDndSensors } from '../hooks/useHabitDndSensors';
+import { reorderHabitList } from '../services/habitOrder';
 
 interface DailyHabitsTableProps {
   data: MonthViewData;
@@ -9,6 +15,7 @@ interface DailyHabitsTableProps {
   onEditHabit: (habit: Habit) => void;
   onDeleteHabit: (habitId: string) => void;
   onAddHabit: () => void;
+  onReorderHabits?: (reordered: Habit[]) => void;
 }
 
 interface DailyDayCellProps {
@@ -88,6 +95,15 @@ const DailyHabitRow = React.memo<DailyHabitRowProps>(
     onEditHabit,
     onDeleteHabit,
   }) => {
+    const {
+      attributes,
+      listeners,
+      setNodeRef,
+      transform,
+      transition,
+      isDragging,
+    } = useSortable({ id: habit.id });
+
     let completedCount = 0;
     days.forEach((d) => {
       const dateStr = `${month}-${String(d).padStart(2, '0')}`;
@@ -96,16 +112,47 @@ const DailyHabitRow = React.memo<DailyHabitRowProps>(
 
     const pct = Math.round((completedCount / daysInMonth) * 100);
 
+    const rowStyle: React.CSSProperties = {
+      transform: CSS.Translate.toString(transform),
+      transition,
+    };
+
+    const handleStyle: React.CSSProperties = {
+      touchAction: isDragging ? 'none' : 'pan-x pan-y',
+    };
+
     return (
-      <tr className="hover:bg-[#FAF4F7]/60 group transition-colors">
-        {/* Sticky Col 1: Row Index # */}
-        <td className="sticky left-0 z-10 bg-white group-hover:bg-[#FAF4F7] py-2.5 px-1.5 text-center font-mono text-[#8D2D5B]/70 font-semibold text-[11px] border-r border-[#F7EDF2] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
+      <tr
+        ref={setNodeRef}
+        style={rowStyle}
+        className={`group transition-colors ${
+          isDragging
+            ? 'relative z-30 bg-[#FDF7FA] shadow-[0_8px_20px_-4px_rgba(141,45,91,0.22)]'
+            : 'hover:bg-[#FAF4F7]/60'
+        }`}
+      >
+        {/* Sticky Col 1: Row Index # (Drag Handle) */}
+        <td
+          {...attributes}
+          {...listeners}
+          style={handleStyle}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`habit-drag-handle sticky left-0 z-10 py-2.5 px-1.5 text-center font-mono text-[#8D2D5B]/70 font-semibold text-[11px] border-r border-[#F7EDF2] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)] ${
+            isDragging ? 'bg-[#FDF7FA] cursor-grabbing' : 'bg-white group-hover:bg-[#FAF4F7]'
+          }`}
+        >
           {index + 1}
         </td>
 
-        {/* Sticky Col 2: Habit Name */}
+        {/* Sticky Col 2: Habit Name (Drag Handle) */}
         <td
-          className="sticky left-9 z-10 bg-white group-hover:bg-[#FAF4F7] py-2.5 px-3 text-[#4A3540] font-medium text-[12px] truncate max-w-[180px] sm:max-w-[240px] border-r border-[#F7EDF2] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]"
+          {...attributes}
+          {...listeners}
+          style={handleStyle}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`habit-drag-handle sticky left-9 z-10 py-2.5 px-3 text-[#4A3540] font-medium text-[12px] truncate max-w-[180px] sm:max-w-[240px] border-r border-[#F7EDF2] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)] ${
+            isDragging ? 'bg-[#FDF7FA] cursor-grabbing' : 'bg-white group-hover:bg-[#FAF4F7]'
+          }`}
           title={habit.name}
         >
           <div className="flex items-center space-x-2">
@@ -186,9 +233,12 @@ export const DailyHabitsTable: React.FC<DailyHabitsTableProps> = ({
   onToggleDay,
   onEditHabit,
   onDeleteHabit,
+  onReorderHabits,
 }) => {
+  const sensors = useHabitDndSensors();
   const { month, days_in_month, logs, server_today } = data;
   const days = Array.from({ length: days_in_month }, (_, i) => i + 1);
+  const habitIds = useMemo(() => habits.map((h) => h.id), [habits]);
 
   // Check if selected month is current month, and identify today's day number
   const isCurrentMonth = server_today && server_today.startsWith(month);
@@ -214,6 +264,19 @@ export const DailyHabitsTable: React.FC<DailyHabitsTableProps> = ({
     }
   });
 
+  const handleDragStart = () => {
+    triggerDragHaptic();
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id || !onReorderHabits) return;
+    const reordered = reorderHabitList(habits, String(active.id), String(over.id));
+    if (reordered !== habits) {
+      onReorderHabits(reordered);
+    }
+  };
+
   return (
     <div className="w-full max-w-[1780px] mx-auto px-2 sm:px-4 lg:px-6 mb-6 select-none">
       {/* Mobile scroll hint for phones */}
@@ -225,133 +288,143 @@ export const DailyHabitsTable: React.FC<DailyHabitsTableProps> = ({
         <span className="text-[10px] text-plum-500 font-mono">← Swipe table →</span>
       </div>
 
-      <div className="bg-white border border-[#F1DEE7] rounded-lg shadow-sm overflow-hidden">
-        {/* Table scroll container with smooth touch scrolling */}
-        <div className="overflow-x-auto scroll-smooth custom-scrollbar">
-          <table className="w-full border-collapse text-xs">
-            {/* Table Header */}
-            <thead>
-              <tr className="border-b border-[#F1DEE7] text-[#8D2D5B] font-semibold text-[11px] bg-white">
-                {/* Sticky Col 1: # */}
-                <th className="sticky left-0 z-20 bg-white py-2.5 px-1.5 text-center font-mono w-9 min-w-[36px] border-r border-[#F7EDF2] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
-                  #
-                </th>
-
-                {/* Sticky Col 2: Habit Name */}
-                <th className="sticky left-9 z-20 bg-white py-2.5 px-3 text-left font-medium w-48 sm:w-60 min-w-[170px] sm:min-w-[210px] border-r border-[#F7EDF2] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
-                  Daily Habits
-                </th>
-
-                {/* Day numbers 1..31 with Today Highlight */}
-                {days.map((d) => {
-                  const isToday = d === todayDayNum;
-
-                  return (
-                    <th
-                      key={d}
-                      className={`py-2 px-0 text-center font-mono text-[11px] transition-colors ${
-                        isToday
-                          ? 'w-9 min-w-[36px] bg-plum-100/70 border-x-2 border-x-plum-500 text-plum-900 font-bold relative'
-                          : 'w-7 sm:w-8 min-w-[28px] sm:min-w-[32px] font-medium text-[#8D2D5B]/80'
-                      }`}
-                    >
-                      {isToday ? (
-                        <div className="flex flex-col items-center justify-center">
-                          <span className="bg-plum-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold shadow-2xs">
-                            {d}
-                          </span>
-                          <span className="text-[8px] uppercase tracking-tighter text-plum-800 font-bold -mt-0.5">
-                            Today
-                          </span>
-                        </div>
-                      ) : (
-                        <span>{d}</span>
-                      )}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToVerticalAxis]}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+      >
+        <SortableContext items={habitIds} strategy={verticalListSortingStrategy}>
+          <div className="bg-white border border-[#F1DEE7] rounded-lg shadow-sm overflow-hidden">
+            {/* Table scroll container with smooth touch scrolling */}
+            <div className="overflow-x-auto scroll-smooth custom-scrollbar">
+              <table className="w-full border-collapse text-xs">
+                {/* Table Header */}
+                <thead>
+                  <tr className="border-b border-[#F1DEE7] text-[#8D2D5B] font-semibold text-[11px] bg-white">
+                    {/* Sticky Col 1: # */}
+                    <th className="sticky left-0 z-20 bg-white py-2.5 px-1.5 text-center font-mono w-9 min-w-[36px] border-r border-[#F7EDF2] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
+                      #
                     </th>
-                  );
-                })}
 
-                {/* Summary columns */}
-                <th className="w-12 sm:w-14 py-2.5 px-1 text-center font-mono text-[10px] tracking-wider uppercase border-l border-[#F7EDF2]">
-                  TOTAL
-                </th>
-                <th className="w-32 sm:w-44 min-w-[120px] sm:min-w-[150px] py-2.5 px-3 text-left font-medium text-[10px] tracking-wider uppercase">
-                  % COMPLETED
-                </th>
-                <th className="w-8 py-2.5 px-1 text-center" />
-              </tr>
-            </thead>
+                    {/* Sticky Col 2: Habit Name */}
+                    <th className="sticky left-9 z-20 bg-white py-2.5 px-3 text-left font-medium w-48 sm:w-60 min-w-[170px] sm:min-w-[210px] border-r border-[#F7EDF2] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
+                      Daily Habits
+                    </th>
 
-            {/* Table Rows */}
-            <tbody className="divide-y divide-[#F9EDF3]">
-              {habits.length === 0 ? (
-                <tr>
-                  <td colSpan={days_in_month + 5} className="text-center py-10 text-gray-400 italic">
-                    No daily habits added yet. Click "+ Add Habit" above to create one.
-                  </td>
-                </tr>
-              ) : (
-                habits.map((habit, index) => (
-                  <DailyHabitRow
-                    key={habit.id}
-                    habit={habit}
-                    index={index}
-                    month={month}
-                    days={days}
-                    daysInMonth={days_in_month}
-                    todayDayNum={todayDayNum}
-                    habitLogs={logs[habit.id] || EMPTY_LOGS}
-                    onToggleDay={onToggleDay}
-                    onEditHabit={onEditHabit}
-                    onDeleteHabit={onDeleteHabit}
-                  />
-                ))
-              )}
+                    {/* Day numbers 1..31 with Today Highlight */}
+                    {days.map((d) => {
+                      const isToday = d === todayDayNum;
 
-              {/* Bottom Lavender Summary Row */}
-              <tr className="bg-[#DFD2E6] text-plum-950 font-bold text-[11px]">
-                {/* Sticky Col 1 & 2 in footer */}
-                <td className="sticky left-0 z-10 bg-[#DFD2E6] py-2 px-1.5 text-center border-r border-[#D3C3DB] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
-                  #
-                </td>
-                <td className="sticky left-9 z-10 bg-[#DFD2E6] py-2 px-3 uppercase text-[10px] tracking-wider text-plum-900 border-r border-[#D3C3DB] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
-                  Daily Total
-                </td>
+                      return (
+                        <th
+                          key={d}
+                          className={`py-2 px-0 text-center font-mono text-[11px] transition-colors ${
+                            isToday
+                              ? 'w-9 min-w-[36px] bg-plum-100/70 border-x-2 border-x-plum-500 text-plum-900 font-bold relative'
+                              : 'w-7 sm:w-8 min-w-[28px] sm:min-w-[32px] font-medium text-[#8D2D5B]/80'
+                          }`}
+                        >
+                          {isToday ? (
+                            <div className="flex flex-col items-center justify-center">
+                              <span className="bg-plum-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold shadow-2xs">
+                                {d}
+                              </span>
+                              <span className="text-[8px] uppercase tracking-tighter text-plum-800 font-bold -mt-0.5">
+                                Today
+                              </span>
+                            </div>
+                          ) : (
+                            <span>{d}</span>
+                          )}
+                        </th>
+                      );
+                    })}
 
-                {/* Daily integer totals with Today Highlight & Peak Highlight */}
-                {days.map((d) => {
-                  const count = dailySums[d] || 0;
-                  const isPeak = d === peakDay && maxDailyCount > 0;
-                  const isToday = d === todayDayNum;
+                    {/* Summary columns */}
+                    <th className="w-12 sm:w-14 py-2.5 px-1 text-center font-mono text-[10px] tracking-wider uppercase border-l border-[#F7EDF2]">
+                      TOTAL
+                    </th>
+                    <th className="w-32 sm:w-44 min-w-[120px] sm:min-w-[150px] py-2.5 px-3 text-left font-medium text-[10px] tracking-wider uppercase">
+                      % COMPLETED
+                    </th>
+                    <th className="w-8 py-2.5 px-1 text-center" />
+                  </tr>
+                </thead>
 
-                  return (
-                    <td
-                      key={d}
-                      className={`py-1.5 px-0 text-center font-mono text-[11px] transition-colors ${
-                        isPeak
-                          ? 'bg-[#8D2D5B] text-white font-extrabold shadow-sm'
-                          : isToday
-                          ? 'bg-plum-300 text-plum-950 font-extrabold border-x-2 border-x-plum-600'
-                          : 'text-plum-950'
-                      }`}
-                      title={`Day ${d}${isToday ? ' (TODAY)' : ''}: ${count} habits completed`}
-                    >
-                      {count}
+                {/* Table Rows */}
+                <tbody className="divide-y divide-[#F9EDF3]">
+                  {habits.length === 0 ? (
+                    <tr>
+                      <td colSpan={days_in_month + 5} className="text-center py-10 text-gray-400 italic">
+                        No daily habits added yet. Click "+ Add Habit" above to create one.
+                      </td>
+                    </tr>
+                  ) : (
+                    habits.map((habit, index) => (
+                      <DailyHabitRow
+                        key={habit.id}
+                        habit={habit}
+                        index={index}
+                        month={month}
+                        days={days}
+                        daysInMonth={days_in_month}
+                        todayDayNum={todayDayNum}
+                        habitLogs={logs[habit.id] || EMPTY_LOGS}
+                        onToggleDay={onToggleDay}
+                        onEditHabit={onEditHabit}
+                        onDeleteHabit={onDeleteHabit}
+                      />
+                    ))
+                  )}
+
+                  {/* Bottom Lavender Summary Row */}
+                  <tr className="bg-[#DFD2E6] text-plum-950 font-bold text-[11px]">
+                    {/* Sticky Col 1 & 2 in footer */}
+                    <td className="sticky left-0 z-10 bg-[#DFD2E6] py-2 px-1.5 text-center border-r border-[#D3C3DB] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
+                      #
                     </td>
-                  );
-                })}
+                    <td className="sticky left-9 z-10 bg-[#DFD2E6] py-2 px-3 uppercase text-[10px] tracking-wider text-plum-900 border-r border-[#D3C3DB] shadow-[2px_0_3px_-2px_rgba(141,45,91,0.06)]">
+                      Daily Total
+                    </td>
 
-                {/* Overall total sum */}
-                <td className="py-2 px-1 text-center font-mono font-bold bg-[#DFD2E6] text-plum-950 border-l border-[#D3C3DB]">
-                  {Object.values(dailySums).reduce((a, b) => a + b, 0)}
-                </td>
+                    {/* Daily integer totals with Today Highlight & Peak Highlight */}
+                    {days.map((d) => {
+                      const count = dailySums[d] || 0;
+                      const isPeak = d === peakDay && maxDailyCount > 0;
+                      const isToday = d === todayDayNum;
 
-                <td colSpan={2} className="bg-[#DFD2E6]" />
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+                      return (
+                        <td
+                          key={d}
+                          className={`py-1.5 px-0 text-center font-mono text-[11px] transition-colors ${
+                            isPeak
+                              ? 'bg-[#8D2D5B] text-white font-extrabold shadow-sm'
+                              : isToday
+                              ? 'bg-plum-300 text-plum-950 font-extrabold border-x-2 border-x-plum-600'
+                              : 'text-plum-950'
+                          }`}
+                          title={`Day ${d}${isToday ? ' (TODAY)' : ''}: ${count} habits completed`}
+                        >
+                          {count}
+                        </td>
+                      );
+                    })}
+
+                    {/* Overall total sum */}
+                    <td className="py-2 px-1 text-center font-mono font-bold bg-[#DFD2E6] text-plum-950 border-l border-[#D3C3DB]">
+                      {Object.values(dailySums).reduce((a, b) => a + b, 0)}
+                    </td>
+
+                    <td colSpan={2} className="bg-[#DFD2E6]" />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </SortableContext>
+      </DndContext>
     </div>
   );
 };

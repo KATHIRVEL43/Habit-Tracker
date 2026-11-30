@@ -45,3 +45,27 @@
   - `react-vendor`, `firebase-vendor`, `query-vendor`, and `recharts-vendor` split into cacheable vendor chunks via Vite `manualChunks`.
   - `LoginPage`, `TrackerPage`, `AnalyticsPage`, `HabitsManagePage`, and `TopVelocityChart` (Recharts) are code-split with `React.lazy`, so `/login` does not download Recharts or the tracker grid, and the tracker shell renders before Recharts finishes streaming.
   - Note: Run `npm run build` inside `habitsheet/frontend` to inspect exact built/gzipped KB sizes reported by Vite for your machine.
+
+---
+
+# Follow-Up Changelog — Long-Press Habit Reordering & Any-Emoji Input
+
+## Added Files
+- `habitsheet/frontend/src/services/habitOrder.ts` — Pure sorting (`sortHabitsByOrder`, `sortHabitsByCategoryAndOrder`) and list reordering (`reorderHabitList`, `mergeReorderedCategory`, `buildReorderBatchItems`).
+- `habitsheet/frontend/src/services/emojiUtils.ts` — Grapheme-aware emoji validation and sanitization (`Intl.Segmenter` + Unicode property checks for standard, ZWJ, skin-tone, flag, and keycap emojis).
+- `habitsheet/frontend/src/hooks/useHabitDndSensors.ts` — `@dnd-kit` sensor config (`TouchSensor` 250ms/8px, `MouseSensor` 250ms/5px, `KeyboardSensor`) and `navigator.vibrate(10)` haptic helper.
+- `habitsheet/frontend/src/__tests__/habitOrder.test.ts` — Vitest unit tests for habit reordering, re-indexing, category isolation, and gap-tolerant sorting.
+- `habitsheet/frontend/src/__tests__/emojiUtils.test.ts` — Vitest unit tests for single emoji, ZWJ, flags, plain-text rejection, and multi-emoji paste handling.
+
+## Modified Files
+- `habitsheet/frontend/package.json` — Added `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/modifiers`, `@dnd-kit/utilities`.
+- `habitsheet/frontend/vite.config.ts` — Added `dnd-vendor` manual chunk for clean bundle-size tracking.
+- `habitsheet/frontend/src/styles/index.css` — Added `.habit-drag-handle` (`user-select: none`, `-webkit-touch-callout: none`) scoped only to drag handle areas.
+- `habitsheet/frontend/src/api/habits.ts` — Category-scoped `order` on `createHabit`, gap-free re-indexing on `deleteHabit`, gap-tolerant sorting in `listHabits`, and `persistHabitOrder` (`writeBatch`).
+- `habitsheet/frontend/src/components/HabitModal.tsx` — Added `inputMode="text"` custom emoji input below presets, pre-filled on edit and synced with preset buttons.
+- `habitsheet/frontend/src/components/DailyHabitsTable.tsx` — Long-press vertical drag reordering for Daily Habits with lift highlight (`bg-[#FDF7FA]` + soft shadow).
+- `habitsheet/frontend/src/components/WeeklyMonthlyTables.tsx` — Independent long-press vertical drag reordering for Weekly Habits and Monthly Habits.
+- `habitsheet/frontend/src/pages/TrackerPage.tsx` — Optimistic reorder mutation using `persistHabitOrder` with rollback/toast on error and zero full-month refetches.
+- `habitsheet/frontend/src/pages/HabitsManagePage.tsx` — Category-guarded drag reordering synced across Manage and Month caches.
+- `habitsheet/frontend/src/components/MobileTodayView.tsx` — Sorted by `order` with long-press vertical drag reordering.
+- `habitsheet/frontend/src/components/SheetGrid.tsx` — Sorts rendered habits via `sortHabitsByOrder`.
